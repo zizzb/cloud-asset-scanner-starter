@@ -4,8 +4,8 @@ import logging
 import os.path
 
 import botocore
-from opinel.utils.console import configPrintException
 
+import aws_inventory
 import aws_inventory.config
 import aws_inventory.blacklist
 import aws_inventory.invoker
@@ -19,9 +19,10 @@ LOGGER.addFilter(logging.Filter(aws_inventory.__name__))
 def setup_logging(verbose):
     LOGGER.setLevel(logging.DEBUG if verbose else logging.INFO)
 
+
 def parse_args(args=None):
     parser = argparse.ArgumentParser(
-        description='Discover resources in an AWS account.'
+        description='Discover AWS cloud assets and generate a local JSON inventory.'
     )
 
     parser.add_argument('--profile',
@@ -68,12 +69,16 @@ def parse_args(args=None):
                               'Useful for checking filtering of regions, services, and operations.'
                         ))
 
+    parser.add_argument('--no-gui',
+                        action='store_true',
+                        help='Run in console mode without opening the Tk progress window')
+
     parser.add_argument('--op-blacklist',
                         type=argparse.FileType('r'),
-                        default='operation_blacklist.conf',
+                        default=None,
                         help=(
                             'Configuration file listing service operations to avoid invoking ' +
-                            '(default: %(default)s)'
+                            '(default: operation_blacklist.conf)'
                         ))
 
     parser.add_argument('--exceptions-dump', help='File to dump the exceptions store')
@@ -102,8 +107,11 @@ def parse_args(args=None):
     # Fill in filename-based defaults. We can't use "default" kwarg because we need another
     #   commandline arg, namely the profile name.
 
+    tool_dir = os.path.dirname(__file__)
+    if not parsed.op_blacklist:
+        parsed.op_blacklist = open(os.path.join(tool_dir, 'operation_blacklist.conf'), 'r')
+
     if not parsed.gui_data_file:
-        tool_dir = os.path.dirname(__file__)
         relative_path = aws_inventory.config.GUI_DATA_FILENAME_TEMPLATE.substitute(
             profile=parsed.profile
         )
@@ -218,7 +226,8 @@ def build_api_model():
 
         operations = []
         # get operation names from local service model files
-        api_version = boto_session.get_config_variable('api_versions').get(svc_name, None)
+        api_versions = boto_session.get_config_variable('api_versions') or {}
+        api_version = api_versions.get(svc_name, None)
         service_model = boto_session.get_service_model(svc_name, api_version=api_version)
 
         # Filter out operations we don't care about. Currently we care about operations with
@@ -243,17 +252,14 @@ def main(args):
     setup_logging(args.debug)
 
     if args.version:
-        print aws_inventory.__version__
+        print(aws_inventory.__version__)
         return
 
     api_model = build_api_model()
 
     if args.list_svcs:
-        print '\n'.join(sorted(filter_services(api_model)))
+        print('\n'.join(sorted(filter_services(api_model))))
         return
-
-    # configure the debug level for opinel
-    configPrintException(args.debug)
 
     # validate services against API mode #
 
@@ -305,13 +311,13 @@ def main(args):
             len(service_descriptors[svc_name]['regions'])
         )
         if args.list_operations:
-            print '[{}]\n{}\n'.format(
+            print('[{}]\n{}\n'.format(
                 svc_name,
                 '\n'.join(service_descriptors[svc_name]['ops']) or '# NONE'
-            )
+            ))
 
     if args.list_operations:
-        print 'Total operations to invoke: {}'.format(ops_count)
+        print('Total operations to invoke: {}'.format(ops_count))
     else:
         LOGGER.debug('Total operations to invoke: %d.', ops_count)
         aws_inventory.invoker.ApiInvoker(args, service_descriptors, ops_count).start()

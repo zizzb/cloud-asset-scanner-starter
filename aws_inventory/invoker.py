@@ -1,15 +1,14 @@
 """Abstraction for invoking AWS APIs (a.k.a. operations) and handling responses."""
 
 import logging
-from Queue import Queue
+from queue import Queue
 from threading import Thread
 
 import botocore
-from opinel.utils.credentials import read_creds
 
-import config
-import progress
-import store
+from . import config
+from . import progress
+from . import store
 
 
 LOGGER = logging.getLogger(__name__)
@@ -24,20 +23,40 @@ class ApiInvoker(object):
         self.progress_bar = None
         self.store = store.ResultStore(script_args.profile)
 
-        # search for AWS credentials
-        # using opinel allows us to use MFA and a CSV file. Otherwise, we could just use
-        # botocore.session.get_session({'profile': args.profile, 'region': args.regions[0]})
-        self.credentials = read_creds(
-            script_args.profile,
-            script_args.csv_credentials,
-            script_args.mfa_serial,
-            script_args.mfa_code)
+        self.credentials = self._load_credentials(script_args)
         if not self.credentials['AccessKeyId']:
             raise EnvironmentError('Failed to get AWS account credentials.')
         LOGGER.info('Using AWS credential key ID: %s.', self.credentials['AccessKeyId'])
 
+    @staticmethod
+    def _load_credentials(script_args):
+        """Load AWS credentials through botocore's standard provider chain."""
+        if script_args.csv_credentials or script_args.mfa_serial or script_args.mfa_code:
+            raise EnvironmentError(
+                'CSV credentials and MFA flags are not supported in this Python 3 starter. '
+                'Use an AWS profile, environment variables, or aws sso login instead.'
+            )
+
+        session = botocore.session.get_session()
+        if script_args.profile and script_args.profile != 'default':
+            session.set_config_variable('profile', script_args.profile)
+        credentials = session.get_credentials()
+        if not credentials:
+            return {'AccessKeyId': None, 'SecretAccessKey': None, 'SessionToken': None}
+
+        frozen = credentials.get_frozen_credentials()
+        return {
+            'AccessKeyId': frozen.access_key,
+            'SecretAccessKey': frozen.secret_key,
+            'SessionToken': frozen.token,
+        }
+
     def start(self):
         """Start the invoker with associated GUI. Wait for GUI to stop."""
+        if self.script_args.no_gui:
+            self._probe_services()
+            return
+
         self.progress_bar = progress.GuiProgressBar(
             'AWS Inventory',
             self.ops_count,
@@ -59,12 +78,14 @@ class ApiInvoker(object):
                 regions = self.svc_descriptors[svc_name]['regions']
 
                 # call each API across each region
-                api_version = session.get_config_variable('api_versions').get(svc_name, None)
+                api_versions = session.get_config_variable('api_versions') or {}
+                api_version = api_versions.get(svc_name, None)
                 params = {'svc_name': svc_name,
                           'dry_run': self.script_args.dry_run,
                           'store': self.store}
                 for region in regions:
-                    self.progress_bar.update_svc_text(svc_name, region)
+                    if self.progress_bar:
+                        self.progress_bar.update_svc_text(svc_name, region)
                     try:
                         client = session.create_client(
                             svc_name,
@@ -95,8 +116,15 @@ class ApiInvoker(object):
                         operations,
                         self.svc_worker,
                         params)
-                    self.progress_bar.update_progress(len(operations))
-            self.progress_bar.finish_work()
+                    if self.progress_bar:
+                        self.progress_bar.update_progress(len(operations))
+                    else:
+                        LOGGER.info('[%s][%s] Completed %d operation(s).',
+                                    svc_name,
+                                    region or 'global',
+                                    len(operations))
+            if self.progress_bar:
+                self.progress_bar.finish_work()
             self.write_results()
         except progress.LifetimeError as e:
             LOGGER.debug(e)
@@ -122,7 +150,7 @@ class ApiInvoker(object):
                     self.store.dump_exception_store(out_fp)
 
             if self.script_args.verbose:
-                print self.store.get_response_store()
+                print(self.store.get_response_store())
 
             if gui_data_fp:
                 self.store.generate_data_file(gui_data_fp)
@@ -185,7 +213,7 @@ def thread_work(targets, function, params=None):
     if thread_count > 0:
         for _ in range(thread_count):
             worker = Thread(target=function, args=(que, params))
-            worker.setDaemon(True)
+            worker.daemon = True
             worker.start()
         for target in targets:
             que.put(target)

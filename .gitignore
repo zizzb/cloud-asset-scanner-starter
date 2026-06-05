@@ -1,4 +1,10 @@
 *.dump
 gui/test/aws_inventory_data*.json
+gui/aws_inventory_data-*.json
 *.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
 /.idea/workspace.xml

@@ -1,6 +1,6 @@
 import os
 import unittest
-from StringIO import StringIO
+from io import BytesIO, StringIO
 
 import aws_inventory.invoker
 
@@ -36,20 +36,21 @@ TEST_EXCEPTION_STORE = {'test-service': {'test-operation1': {'test-region': 'exc
 
 class TestDataStore(unittest.TestCase):
     def test_data_file_generation(self):
-        responses_dump_fp = StringIO()
+        responses_dump_fp = BytesIO()
         responses_dump_fp.name = '<memory file>'
-        exceptions_dump_fp = StringIO()
+        exceptions_dump_fp = BytesIO()
         exceptions_dump_fp.name = '<memory file>'
-        gui_data_fp = open('gui/aws_inventory_data.js', 'w')
-        #gui_data_fp = StringIO()
-        #gui_data_fp.name = '<memory file>'
+        gui_data_fp = StringIO()
+        gui_data_fp.name = '<memory file>'
         args_dict = {'profile': 'default',
                      'services': 'test-service',
                      'regions': 'test-region',
                      'csv_credentials': None,
                      'mfa_serial': None,
                      'mfa_code': None,
+                     'no_gui': True,
                      'quiet': True,
+                     'verbose': False,
                      'dry_run': False}
         args = type('TestArgs', (), args_dict)
         os.environ['AWS_ACCESS_KEY_ID'] = 'test_access_key_id'

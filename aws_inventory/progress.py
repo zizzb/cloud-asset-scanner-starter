@@ -2,9 +2,9 @@
 
 import collections
 import threading
-import Tkinter as tk
-import tkMessageBox
-import ttk
+import tkinter as tk
+from tkinter import messagebox
+from tkinter import ttk
 
 
 class LifetimeError(Exception):
@@ -71,12 +71,12 @@ class GuiProgressBar(ttk.Frame):
                             status_label)
 
     def _confirm_quit(self):
-        if tkMessageBox.askyesno(message='Quit?'):
+        if messagebox.askyesno(message='Quit?'):
             self.pending_stop = True
             self.master.destroy()
 
     def _confirm_cancel(self):
-        if tkMessageBox.askyesno(message='Cancel?'):
+        if messagebox.askyesno(message='Cancel?'):
             self.pending_stop = True
             self.widget_space.button_text.set('Canceled')
             self.widget_space.button.state(['disabled'])

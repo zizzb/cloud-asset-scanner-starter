@@ -11,8 +11,7 @@ import uuid
 
 import botocore
 
-import config
-import version
+from . import version
 
 
 LOGGER = logging.getLogger(__name__)
